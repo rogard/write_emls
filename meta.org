@@ -1,0 +1,376 @@
+#+title: write_emls
+
+* src
+** config
+:PROPERTIES:
+:header-args: :tangle "./config.py"
+:END:
+
+#+begin_src python
+  # This is an example configuration.
+#+end_src
+
+*** import
+
+#+begin_src python
+  from typing import NamedTuple
+#+end_src
+
+*** eml
+**** from
+
+#+begin_src python
+  EML_FROM="alice@domain.ext"
+#+end_src
+
+**** subject
+
+#+begin_src python
+  EML_SUBJECT="Dummy campaign"
+#+end_src
+
+**** content
+
+#+begin_src python
+  EML_CONTENT_TXT=None
+#+end_src
+
+#+header: :noweb yes
+#+begin_src python
+  EML_CONTENT_HTML="""
+  <!DOCTYPE html>
+  <html>
+  <body>
+  <p>Attn. : {plh-org}, {plh-title}, {plh-first}, {plh-last}</p>
+  <p>Dear Sir/Madam,</p>
+      <p>I'm reaching out for a brief update at <a href="https://domain.com/update">this link</a>.</p>
+      <p>Sincerely,<br>
+        The Team.
+  </p>
+  </body>
+  </html>
+  """
+#+end_src
+
+**** dir
+
+#+begin_src python
+  EML_DIR="./eml_dir"
+#+end_src
+
+**** placeholder
+
+#+begin_src python
+  PLACEHOLDER_SHAPE="{{plh-{name}}}"
+#+end_src
+
+** write_emls
+:PROPERTIES:
+:header-args: :tangle "./write_emls.py"
+:END:
+
+#+begin_src python
+  # First export 
+#+end_src
+
+*** import
+
+#+begin_src python
+  import re
+  from functools import lru_cache
+  from pathlib import Path
+  from typing import NamedTuple, Optional
+  from email.message import EmailMessage
+  from email.utils import getaddresses
+  import html2text
+#+end_src
+
+*** const
+
+#+begin_src python
+  HTML_ESC_CHAR = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;"}
+  _ESC_TABLE = str.maketrans(HTML_ESC_CHAR)
+#+end_src
+
+*** config
+
+#+begin_src python
+  class Config(NamedTuple):
+      eml_from: str
+      eml_subject: str
+      eml_content_html: str
+      eml_dir: str
+      placeholder_template: str = "{{plh-{name}}}"
+      eml_content_txt: Optional[str] = None
+#+end_src
+
+*** func
+**** _pattern
+
+#+begin_src python
+  @lru_cache(maxsize=None)
+  def _pattern(placeholder_shape: str) -> re.Pattern:
+      prefix, suffix = placeholder_shape.format(name="\0").split("\0")
+      return re.compile(re.escape(prefix) + r"(\w+)" + re.escape(suffix))
+#+end_src
+
+**** render
+
+#+begin_src python
+  def render(
+          template: str,
+          substitution: dict,
+          placeholder_shape: str,
+          escape: bool = False
+  ) -> str:
+      def repl(m: re.Match) -> str:
+          key = m.group(1)
+          if key not in substitution:
+              raise KeyError(f"missing substitution for {m.group(0)}")
+          value = str(substitution[key])
+          return value.translate(_ESC_TABLE) if escape else value
+      return _pattern(placeholder_shape).sub(repl, template)
+#+end_src
+
+**** make_text
+
+#+begin_src python
+  def make_text(html: str) -> str:
+      h = html2text.HTML2Text()
+      h.ignore_images = True
+      h.body_width = 0
+      return h.handle(html)
+#+end_src
+
+**** make_stem
+
+#+begin_src python
+  def make_stem(msg: EmailMessage) -> str:
+      to_list = [a for _n, a in getaddresses(msg.get_all("To", [])) if a]
+      if not to_list:
+          raise ValueError("missing To")
+      return to_list[0].replace("@", "_at_").replace(".", "_")
+#+end_src
+
+**** make_eml
+
+#+begin_src python
+  def make_eml(cfg: Config, to: str, substitution: dict) -> EmailMessage:
+      for name in ("eml_from", "eml_subject", "eml_content_html"):
+          if not getattr(cfg, name):
+              raise ValueError(f"{name} is empty")
+      ph = cfg.placeholder_template
+      msg = EmailMessage()
+      msg["From"] = cfg.eml_from
+      msg["To"] = to
+      msg["Subject"] = render(cfg.eml_subject, substitution, ph)
+      html = render(cfg.eml_content_html, substitution, ph, escape=True)
+      text = (render(cfg.eml_content_txt, substitution, ph)
+              if cfg.eml_content_txt else make_text(html))
+      msg.set_content(text)
+      msg.add_alternative(html, subtype="html")
+      return msg
+#+end_src
+
+**** write_eml
+
+#+begin_src python
+  def write_eml(cfg: Config, msg: EmailMessage) -> Path:
+      d = Path(cfg.eml_dir)
+      if not d.exists():
+          raise FileNotFoundError(f"Directory not found: {d}")
+      if not d.is_dir():
+          raise NotADirectoryError(f"Not a directory: {d}")
+      p = (d / make_stem(msg)).with_suffix(".eml")
+      if p.exists():
+          raise FileExistsError(f"{p} already exists")
+      p.write_bytes(msg.as_bytes())
+      return p
+#+end_src
+
+**** generate_all
+
+#+begin_src python
+  def generate_all(cfg: Config, header: list, rows: list) -> list:
+      """Row layout: first column is the recipient address; the remaining
+      columns are substitution values, keyed by the header names."""
+      out = []
+      for row in rows:
+          if row == "hline":
+              continue
+          to, *values = row
+          out.append(write_eml(cfg, make_eml(cfg, to, dict(zip(header[1:], values)))))
+      return out
+#+end_src
+
+* session
+** input
+
+#+name: input-001
+| org       | title    | first | last  | address               |
+|-----------+----------+-------+-------+-----------------------|
+| Smith LLC | Director | John  | Smith | john.smith@domain.ext |
+
+** run
+:PROPERTIES:
+:header-args: :python "/home/erwann/.local/share/virtualenvs/write_emls-lMnMEit6/bin/python"
+:header-args+: :dir "~/project/write_emls"
+:END:
+
+#+header: :session run :results output drawer
+#+begin_src python
+  import sys; print(sys.executable)
+#+end_src
+
+#+RESULTS:
+:results:
+/home/erwann/.local/share/virtualenvs/write_emls-lMnMEit6/bin/python
+:end:
+
+#+header: :session run
+#+begin_src python
+  import config
+#+end_src
+
+#+RESULTS:
+: None
+
+#+header: :session run :var input=input-001 :var html=html-001 :results output drawer
+#+begin_src python
+  from write_emls import Config, generate_all
+
+  cfg = Config(
+      eml_from=EML_FROM,
+      eml_subject=EML_SUBJECT,
+      eml_content_html=EML_CONTENT_HTML,
+      eml_dir=EML_DIR,
+      placeholder_shape=PLACEHOLDER_SHAPE,
+  )
+
+  header, *rows = input
+  for p in generate_all(cfg, header, rows):
+      print(p)
+#+end_src
+
+#+header: :session run
+#+begin_src python
+  def custom_make_eml(org, title, first, last, eml_address) -> EmailMessage:
+      s = dict({"org":org, "title":title, "first":first, "last":last}) 
+      eml = write_emls.make_eml(eml_address, s)
+      return eml
+#+end_src
+
+#+RESULTS:
+: None
+
+#+header: :session run
+#+begin_src python
+  def custom_write_emls(rows: list[list[str]]) -> None:
+      for org, title, first, last, eml_address in rows:
+          eml = custom_make_eml(org, title, first, last, eml_address)
+          return write_emls.write_eml(eml)                  
+#+end_src
+
+#+RESULTS:
+: None
+
+#+header: :session run :var rows=input-001 :results output drawer
+#+begin_src python
+  custom_write_emls(rows)
+#+end_src
+
+#+RESULTS:
+:results:
+:end:
+* trash
+** make_stem
+
+#+begin_src python
+  def make_stem(msg: EmailMessage):
+      to_list = [a for _n, a in getaddresses(msg.get_all("To", [])) if a]
+      if to_list:
+          first = to_list[0]
+      else:
+          raise ValueError(f"missing To:")
+      return first.replace("@", "_at_").replace(".", "_")
+#+end_src
+
+** make_text
+
+#+begin_src python
+  def make_text(html: str) -> str:
+      h = html2text.HTML2Text()
+      h.ignore_images = True
+      h.body_width = 0          # don't hard-wrap lines
+      return h.handle(html)
+#+end_src
+
+** make_eml
+
+#+begin_src python
+  def make_eml(to: str, substitution: dict) -> EmailMessage:
+      if not EML_FROM:
+          raise ValueError("EML_FROM falsy")
+      if not EML_SUBJECT:
+          raise ValueError("EML_SUBJECT falsy")
+      if not EML_CONTENT_HTML:
+          raise ValueError("EML_CONTENT_HTML falsy")
+
+      msg = EmailMessage()
+      msg["From"] = EML_FROM
+      msg["To"] = to
+      msg["Subject"] = render(EML_SUBJECT, substitution)
+
+      content_html = render(EML_CONTENT_HTML, substitution, escape=True)
+      if EML_CONTENT_TXT:
+          content_text = render(EML_CONTENT_TXT, substitution)
+      else:
+          content_text = make_text(content_html)
+
+      msg.set_content(content_text)
+      msg.add_alternative(content_html, subtype="html")
+      return msg
+#+end_src
+
+** render
+
+#+begin_src python
+  def _build_pattern(template: str) -> re.Pattern:
+    # Format with a sentinel to find the literal text before and after the name
+    prefix, suffix = template.format(name="\0").split("\0")
+    return re.compile(re.escape(prefix) + r"(\w+)" + re.escape(suffix))
+#+end_src
+
+#+begin_src python
+  _PLACEHOLDER = _build_pattern(PLACEHOLDER_SHAPE)
+  _ESC_TABLE = str.maketrans(HTML_ESC_CHAR)
+#+end_src
+
+#+begin_src python
+  def render(template: str, substitution: dict, escape: bool = False) -> str:
+      """Replace each placeholder (as defined by PLACEHOLDER_FORM) with its value.
+      Raises KeyError if the template uses a name missing from substitution.
+      escape=True HTML-escapes the values (for HTML templates, not plain text)."""
+      def repl(m: re.Match) -> str:
+          key = m.group(1)
+          if key not in substitution:
+              raise KeyError(f"missing substitution for {m.group(0)}")
+          value = str(substitution[key])
+          return value.translate(_ESC_TABLE) if escape else value
+      return _PLACEHOLDER.sub(repl, template)
+#+end_src
+
+** write_eml
+
+#+begin_src python
+  def write_eml(msg: EmailMessage) -> None:
+      p = Path(EML_DIR)
+      if not p.exists():
+          raise FileNotFoundError(f"Directory not found: {p}")
+      if not p.is_dir():
+          raise NotADirectoryError(f"Not a directory: {p}")
+      stem = make_stem(msg)
+      p = (p / stem).with_suffix(".eml")
+      p.write_bytes(msg.as_bytes())
+#+end_src
+
