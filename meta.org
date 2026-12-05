@@ -20,7 +20,7 @@
 **** from
 
 #+begin_src python
-  EML_FROM="alice@domain.ext"
+  EML_FROM="theteam@domain.ext"
 #+end_src
 
 **** subject
@@ -100,7 +100,7 @@
       eml_subject: str
       eml_content_html: str
       eml_dir: str
-      placeholder_template: str = "{{plh-{name}}}"
+      placeholder_shape: str = "{{plh-{name}}}"
       eml_content_txt: Optional[str] = None
 #+end_src
 
@@ -159,7 +159,7 @@
       for name in ("eml_from", "eml_subject", "eml_content_html"):
           if not getattr(cfg, name):
               raise ValueError(f"{name} is empty")
-      ph = cfg.placeholder_template
+      ph = cfg.placeholder_shape
       msg = EmailMessage()
       msg["From"] = cfg.eml_from
       msg["To"] = to
@@ -191,15 +191,17 @@
 **** generate_all
 
 #+begin_src python
-  def generate_all(cfg: Config, header: list, rows: list) -> list:
-      """Row layout: first column is the recipient address; the remaining
-      columns are substitution values, keyed by the header names."""
+  def generate_all(cfg: Config, header: list[str], rows: list[list],
+                   to_column: str = "address") -> list[Path]:
+      i = header.index(to_column)          # ValueError if the column is missing
       out = []
       for row in rows:
           if row == "hline":
               continue
-          to, *values = row
-          out.append(write_eml(cfg, make_eml(cfg, to, dict(zip(header[1:], values)))))
+          if len(row) != len(header):
+              raise ValueError(f"row has {len(row)} cells, expected {len(header)}: {row}")
+          substitution = {h: v for j, (h, v) in enumerate(zip(header, row)) if j != i}
+          out.append(write_eml(cfg, make_eml(cfg, row[i], substitution)))
       return out
 #+end_src
 
@@ -229,59 +231,34 @@
 
 #+header: :session run
 #+begin_src python
+  from write_emls import Config, generate_all
   import config
 #+end_src
 
 #+RESULTS:
 : None
 
-#+header: :session run :var input=input-001 :var html=html-001 :results output drawer
+#+header: :session run
 #+begin_src python
-  from write_emls import Config, generate_all
-
   cfg = Config(
-      eml_from=EML_FROM,
-      eml_subject=EML_SUBJECT,
-      eml_content_html=EML_CONTENT_HTML,
-      eml_dir=EML_DIR,
-      placeholder_shape=PLACEHOLDER_SHAPE,
+      eml_from=config.EML_FROM,
+      eml_subject=config.EML_SUBJECT,
+      eml_content_html=config.EML_CONTENT_HTML,
+      eml_dir=config.EML_DIR,
+      placeholder_shape=config.PLACEHOLDER_SHAPE,
   )
+#+end_src
 
+#+RESULTS:
+: None
+
+#+header: :session run :var input=input-001 :colnames no :results output drawer
+#+begin_src python
   header, *rows = input
   for p in generate_all(cfg, header, rows):
       print(p)
 #+end_src
 
-#+header: :session run
-#+begin_src python
-  def custom_make_eml(org, title, first, last, eml_address) -> EmailMessage:
-      s = dict({"org":org, "title":title, "first":first, "last":last}) 
-      eml = write_emls.make_eml(eml_address, s)
-      return eml
-#+end_src
-
-#+RESULTS:
-: None
-
-#+header: :session run
-#+begin_src python
-  def custom_write_emls(rows: list[list[str]]) -> None:
-      for org, title, first, last, eml_address in rows:
-          eml = custom_make_eml(org, title, first, last, eml_address)
-          return write_emls.write_eml(eml)                  
-#+end_src
-
-#+RESULTS:
-: None
-
-#+header: :session run :var rows=input-001 :results output drawer
-#+begin_src python
-  custom_write_emls(rows)
-#+end_src
-
-#+RESULTS:
-:results:
-:end:
 * trash
 ** make_stem
 
