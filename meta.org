@@ -1,70 +1,113 @@
-#+title: write_emls
-
-* src
-** config
+* example
+** config.toml
 :PROPERTIES:
-:header-args: :tangle "./config.py"
+:header-args: :tangle "./config.toml"
 :END:
 
+#+name: config-toml
 #+begin_src python
-  # This is an example configuration.
+  from    = "theteam@domain.ext"
+  subject = "An update"
+  html    = "content.html" # HTML body with {plh-<name>} placeholders
+  recipients   = "recipients.csv" # CSV with a header row
+  out_dir = "out" # must already exist
+  to_column          = "address"
+  placeholder_shape = '{{plh-{name}}}'
 #+end_src
 
-*** import
+** content.html
+:PROPERTIES:
+:header-args: :tangle "./content.html"
+:END:
 
+#+name: content-html
 #+begin_src python
-  from typing import NamedTuple
-#+end_src
-
-*** eml
-**** from
-
-#+begin_src python
-  EML_FROM="theteam@domain.ext"
-#+end_src
-
-**** subject
-
-#+begin_src python
-  EML_SUBJECT="Dummy campaign"
-#+end_src
-
-**** content
-
-#+begin_src python
-  EML_CONTENT_TXT=None
-#+end_src
-
-#+header: :noweb yes
-#+begin_src python
-  EML_CONTENT_HTML="""
   <!DOCTYPE html>
   <html>
   <body>
   <p>Attn. : {plh-org}, {plh-title}, {plh-first}, {plh-last}</p>
   <p>Dear Sir/Madam,</p>
       <p>I'm reaching out for a brief update at <a href="https://domain.com/update">this link</a>.</p>
-      <p>Sincerely,<br>
+      <p>Sincerely,<br><br>
         The Team.
   </p>
   </body>
   </html>
-  """
 #+end_src
 
-**** dir
+** recipients
+
+#+name: recipients
+| org       | title    | first | last  | address               |
+|-----------+----------+-------+-------+-----------------------|
+| Smith LLC | Director | John  | Smith | john.smith@domain.ext |
+| Jones Inc | President| Jane  | Jones | jane.jones@domain.ext |
+
+#+header: :var input=recipients :colnames no :results silent
+#+begin_src python
+  import csv
+  with open("recipients.csv", "w", newline="", encoding="utf-8") as f:
+      csv.writer(f).writerows(input)
+#+end_src
+
+** unsubscribe
+
+#+name: unsubscribe
+| org       | title    | first | last  | address               |
+|-----------+----------+-------+-------+-----------------------|
+| Jones Inc | President| Jane  | Jones | jane.jones@domain.ext |
+
+#+header: :var input=unsubscribe :colnames yes :results silent
+#+begin_src python
+  with open("unsubscribe.txt", "w", encoding="utf-8") as f:
+      f.writelines(f"{row[4]}\n" for row in input)
+#+end_src
+
+** check
 
 #+begin_src python
-  EML_DIR="./eml_dir"
+  import csv
+
+  with open("unsubscribe.txt", encoding="utf-8") as f:
+      unsubscribe = {line.strip().lower() for line in f if line.strip()}
+
+  with open("recipients.csv", encoding="utf-8", newline="") as f:
+      recipients = {
+          row[-1].strip().lower()
+          for row in csv.reader(f)
+          if row
+      }
+
+  overlap = recipients & unsubscribe
+
+  if overlap:
+      print("Found unsubscribed recipients:")
+      for address in sorted(overlap):
+          print(address)
+  else:
+      print("No unsubscribed addresses found.")
+
+  assert not overlap, f"Unsubscribed addresses found: {overlap}"
 #+end_src
 
-**** placeholder
+#+RESULTS:
 
+* pkg
+** license
+
+#+name: py-license
 #+begin_src python
-  PLACEHOLDER_SHAPE="{{plh-{name}}}"
+  # -----------------------------------------------------------------
+  # Copyright (C) 2026 Erwann Rogard
+  # Source repository: https://github.com/rogard/write_emls
+  #
+  # Python code:
+  # Released under the GNU General Public License v3.0 or later
+  # See https://www.gnu.org/licenses/gpl-3.0.html
+  # -----------------------------------------------------------------
 #+end_src
 
-** write_emls
+** write_emls.py
 :PROPERTIES:
 :header-args: :tangle "./write_emls.py"
 :END:
@@ -76,7 +119,7 @@
 *** import
 
 #+begin_src python
-  import re
+  import csv, re, sys, tomllib
   from functools import lru_cache
   from pathlib import Path
   from typing import NamedTuple, Optional
@@ -99,7 +142,7 @@
       eml_from: str
       eml_subject: str
       eml_content_html: str
-      eml_dir: str
+      out_dir: str
       placeholder_shape: str = "{{plh-{name}}}"
       eml_content_txt: Optional[str] = None
 #+end_src
@@ -176,7 +219,7 @@
 
 #+begin_src python
   def write_eml(cfg: Config, msg: EmailMessage) -> Path:
-      d = Path(cfg.eml_dir)
+      d = Path(cfg.out_dir)
       if not d.exists():
           raise FileNotFoundError(f"Directory not found: {d}")
       if not d.is_dir():
@@ -205,15 +248,187 @@
       return out
 #+end_src
 
-* session
-** input
+*** main
 
-#+name: input-001
-| org       | title    | first | last  | address               |
-|-----------+----------+-------+-------+-----------------------|
-| Smith LLC | Director | John  | Smith | john.smith@domain.ext |
+#+begin_src python
+  def main() -> None:
+      cfg_path = Path(sys.argv[1]).resolve()
+      c = tomllib.loads(cfg_path.read_text())
+      base = cfg_path.parent
+      cfg = Config(
+          eml_from=c["from"],
+          eml_subject=c["subject"],
+          eml_content_html=(base / c["html"]).read_text(),
+          out_dir=str(base / c["out_dir"]),
+          placeholder_shape=c.get("placeholder_shape", "{{plh-{name}}}"),
+      )
+      with open(base / c["recipients"], newline="") as f:
+          header, *rows = [r for r in csv.reader(f) if r]
+      
+      for p in generate_all(cfg, header, rows, to_column=c.get("to_column", "address")):
+          print(p)
+#+end_src
 
-** run
+#+begin_src python
+  if __name__ == "__main__":
+      main()
+#+end_src
+
+** write_emls.sh
+:PROPERTIES:
+:header-args: :tangle "./write_emls.sh"
+:END:
+
+#+begin_src sh
+  #!/usr/bin/env bash
+  # write_emls.sh: run write_emls.py in this repo's pipenv, from any folder
+#+end_src
+
+#+begin_src sh
+  here=$(cd "$(dirname "$0")" && pwd)
+  PIPENV_PIPFILE="$here/Pipfile" exec pipenv run python "$here/write_emls.py" "$@"
+#+end_src
+
+* README
+:PROPERTIES:
+:header-args: :tangle "./README.md"
+:END:
+
+#+begin_src markdown
+  # write_emls
+#+end_src
+
+#+begin_src markdown
+  Generate one `.eml` file per row of a recipient table,
+  obtained by rendering HTML content with placeholders.
+  The output is a folder of `.eml` files for a sender to deliver.
+  A **mailing** is one such batch.
+#+end_src
+
+#+begin_src markdown
+  ## Install
+#+end_src
+
+#+begin_src markdown
+  ```
+  gh repo clone rogard/write_emls
+  cd write_emls
+  pipenv install
+  ```
+#+end_src
+
+#+begin_src markdown
+  Dependencies and the Python version are pinned in `Pipfile` and
+  `Pipfile.lock`. To install exactly the locked versions, use `pipenv sync`.
+#+end_src
+
+#+begin_src markdown
+  ## Working folder
+#+end_src
+
+#+begin_src markdown
+    Required setup:
+
+    ```
+    /path/to/working
+    ├── config.toml
+    ├── content.html
+    ├── recipients.csv
+    └── out/
+    ```
+#+end_src
+
+#+begin_src markdown
+  **`config.toml`**:
+#+end_src
+
+#+header: :noweb yes
+#+begin_src markdown
+  ```toml
+  <<config-toml>>
+  ```
+#+end_src
+
+#+begin_src markdown
+  Relative paths resolve against the folder containing `config.toml`.
+  Use single quotes for `placeholder_format` (a TOML literal string).
+#+end_src
+
+#+begin_src markdown
+  ,**`recipients.csv`** has a header row. One column holds the recipient address
+  (`to_column`). Every other column is a placeholder value, keyed by its
+  header name:
+
+  ```
+  org,title,first,last,address
+  Smith LLC,Director,John,Smith,john.smith@domain.ext
+  Jones Inc,President,Jane,Jones,jane.jones@domain.ext
+  ```
+#+end_src
+
+#+begin_src markdown
+  **`content.html`** uses the placeholder format, e.g. `{plh-first}`:
+#+end_src
+
+#+header: :noweb yes
+#+begin_src markdown
+  ```html
+ <<content-html>>
+  ```
+#+end_src
+
+#+begin_src markdown
+  ## Usage
+#+end_src
+
+#+begin_src markdown
+  From the install folder:
+#+end_src
+
+#+begin_src markdown
+  ```python
+  export code_dir=$PWD
+  ```
+#+end_src
+
+#+begin_src markdown
+  In the same session, from the working folder:
+  ```
+  $code_dir/write_emls.sh ./config.toml
+  ```
+#+end_src
+
+#+begin_src markdown
+  Output is one `$eml_dir/<address>.eml` per row, with `@` and `.` in the
+  address replaced by `_at_` and `_`. Each file has a plain-text part (derived
+  from the HTML) and an HTML part.
+#+end_src
+
+#+begin_src markdown
+  ```python
+  out
+  ├── jane_jones_at_domain_ext.eml
+  └── john_smith_at_domain_ext.eml
+  ```
+#+end_src
+
+#+begin_src markdown
+  ## Behavior
+#+end_src
+
+#+begin_src markdown
+  - A placeholder in the subject or HTML with no matching CSV column raises
+  `KeyError`. Extra columns are ignored.
+  - Values are HTML-escaped in the HTML part, not in the subject or text part.
+  - The recipient column is found by name, not by position.
+  - An existing `.eml` of the same name raises `FileExistsError`. A missing
+  `out_dir` raises `FileNotFoundError`. Nothing is overwritten.
+  - Files written before a failure stay in `out_dir`. Clear it before rerunning.
+#+end_src
+
+* trash
+** session
+*** run
 :PROPERTIES:
 :header-args: :python "/home/erwann/.local/share/virtualenvs/write_emls-lMnMEit6/bin/python"
 :header-args+: :dir "~/project/write_emls"
@@ -244,7 +459,7 @@
       eml_from=config.EML_FROM,
       eml_subject=config.EML_SUBJECT,
       eml_content_html=config.EML_CONTENT_HTML,
-      eml_dir=config.EML_DIR,
+      out_dir=config.OUT_DIR,
       placeholder_shape=config.PLACEHOLDER_SHAPE,
   )
 #+end_src
@@ -259,7 +474,69 @@
       print(p)
 #+end_src
 
-* trash
+** config
+:PROPERTIES:
+:header-args: :tangle "./config.py"
+:END:
+
+#+begin_src python
+  # This is an example configuration.
+#+end_src
+
+*** import
+
+#+begin_src python
+  from typing import NamedTuple
+#+end_src
+
+*** eml
+**** from
+
+#+begin_src python
+  EML_FROM="theteam@domain.ext"
+#+end_src
+
+**** subject
+
+#+begin_src python
+  EML_SUBJECT="Dummy campaign"
+#+end_src
+
+**** content
+
+#+begin_src python
+  EML_CONTENT_TXT=None
+#+end_src
+
+#+header: :noweb yes
+#+begin_src python
+  EML_CONTENT_HTML="""
+  <!DOCTYPE html>
+  <html>
+  <body>
+  <p>Attn. : {plh-org}, {plh-title}, {plh-first}, {plh-last}</p>
+  <p>Dear Sir/Madam,</p>
+      <p>I'm reaching out for a brief update at <a href="https://domain.com/update">this link</a>.</p>
+      <p>Sincerely,<br>
+        The Team.
+  </p>
+  </body>
+  </html>
+  """
+#+end_src
+
+**** dir
+
+#+begin_src python
+  EML_DIR="./eml_dir"
+#+end_src
+
+**** placeholder
+
+#+begin_src python
+  PLACEHOLDER_SHAPE="{{plh-{name}}}"
+#+end_src
+
 ** make_stem
 
 #+begin_src python
