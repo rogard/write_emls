@@ -1,0 +1,7 @@
+from    = "theteam@domain.ext"
+subject = "An update"
+html    = "content.html" # HTML body with {plh-<name>} placeholders
+recipients   = "recipients.csv" # CSV with a header row
+out_dir = "out" # must already exist
+to_column          = "address"
+placeholder_shape = '{{plh-{name}}}'

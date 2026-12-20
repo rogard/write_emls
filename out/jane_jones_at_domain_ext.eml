@@ -1,0 +1,40 @@
+From: theteam@domain.ext
+To: jane.jones@domain.ext
+Subject: An update
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============2480347419253995056=="
+
+--===============2480347419253995056==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Attn. : Jones Inc, President, Jane, Jones
+
+Dear Sir/Madam,
+
+I'm reaching out for a brief update at [this link](https://domain.com/update).
+
+Sincerely,  
+  
+The Team. 
+
+--===============2480347419253995056==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html>
+<html>
+<body>
+<p>Attn. : Jones Inc, President, Jane, Jones</p>
+<p>Dear Sir/Madam,</p>
+    <p>I'm reaching out for a brief update at <a href=3D"https://domain.com/u=
+pdate">this link</a>.</p>
+    <p>Sincerely,<br><br>
+      The Team.
+</p>
+</body>
+</html>
+
+--===============2480347419253995056==--
