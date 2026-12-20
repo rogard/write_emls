@@ -15,6 +15,7 @@ pipenv install
 
 Dependencies and the Python version are pinned in `Pipfile` and
 `Pipfile.lock`. To install exactly the locked versions, use `pipenv sync`.
+Update `pyproject.toml` manually as needed.
 
 ## Working folder
 

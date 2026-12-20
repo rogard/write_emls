@@ -320,6 +320,7 @@
 #+begin_src markdown
   Dependencies and the Python version are pinned in `Pipfile` and
   `Pipfile.lock`. To install exactly the locked versions, use `pipenv sync`.
+  Update `pyproject.toml` manually as needed.
 #+end_src
 
 #+begin_src markdown
