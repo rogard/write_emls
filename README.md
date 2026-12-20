@@ -74,12 +74,12 @@ Jones Inc,President,Jane,Jones,jane.jones@domain.ext
 From the install folder:
 
 ```python
-export code_dir=$PWD
+export install_dir=$PWD
 ```
 
 In the same session, from the working folder:
 ```
-$code_dir/write_emls.sh ./config.toml
+$install_dir/write_emls.sh ./config.toml
 ```
 
 Output is one `$eml_dir/<address>.eml` per row, with `@` and `.` in the
@@ -101,3 +101,49 @@ out
 - An existing `.eml` of the same name raises `FileExistsError`. A missing
 `out_dir` raises `FileNotFoundError`. Nothing is overwritten.
 - Files written before a failure stay in `out_dir`. Clear it before rerunning.
+
+## Output
+
+**`./out/john_smith_at_domain_ext.eml`**
+```
+From: theteam@domain.ext
+To: john.smith@domain.ext
+Subject: An update
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============8649339086297099041=="
+
+--===============8649339086297099041==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Attn. : Smith LLC, Director, John, Smith
+
+Dear Sir/Madam,
+
+I'm reaching out for a brief update at [this link](https://domain.com/update).
+
+Sincerely,  
+  
+The Team. 
+
+--===============8649339086297099041==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html>
+<html>
+<body>
+<p>Attn. : Smith LLC, Director, John, Smith</p>
+<p>Dear Sir/Madam,</p>
+    <p>I'm reaching out for a brief update at <a href=3D"https://domain.com/u=
+pdate">this link</a>.</p>
+    <p>Sincerely,<br><br>
+      The Team.
+</p>
+</body>
+</html>
+
+--===============8649339086297099041==--
+```
