@@ -103,7 +103,7 @@ out
 `out_dir` raises `FileNotFoundError`. Nothing is overwritten.
 - Files written before a failure stay in `out_dir`. Clear it before rerunning.
 
-## Output
+## Sample eml
 
 **`./out/john_smith_at_domain_ext.eml`**
 ```
